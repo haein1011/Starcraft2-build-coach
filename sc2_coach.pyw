@@ -15,6 +15,7 @@ import threading
 import time
 import tkinter as tk
 import urllib.request
+import wave
 import webbrowser
 from xml.sax.saxutils import escape
 
@@ -24,6 +25,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CONF = os.path.join(HERE, "settings.json")
 
 BUILDS = os.path.join(HERE, "builds")
+VOICES = os.path.join(HERE, "voice")
+VOICE_MAKER = ("https://colab.research.google.com/github/haein1011/"
+               "Starcraft2-build-coach/blob/main/voice_maker.ipynb")
 MAKER = "https://claude.ai/artifact/3WZK96GwrxtLzNrE8eaZ6u"
 
 # 빌드는 builds 폴더의 txt 파일. 한 줄에 "인구수 시간 할일" (인구수는 없어도 됨)
@@ -149,13 +153,13 @@ class Scheduler:
         self.last = max(self.last, t)
         if hit:
             self.quiet = t
-            return ", ".join(s[1] for s in hit[-3:]) + "!", True
+            return ", ".join(s[1] for s in hit[-3:]) + "!", True, [s[1] for s in hit[-3:]]
         if t - self.quiet > 3 and not any(0 < s[0] - t < 3 for s in steps):
             for i in sorted(self.due):
                 self.due.discard(i)
                 if conf["rep"].get(REPEATS[i][0]):
                     self.quiet = t
-                    return REPEATS[i][3], False
+                    return REPEATS[i][3], False, ["반복 " + REPEATS[i][0]]
         return None
 
 
@@ -226,8 +230,56 @@ def ssml(text, mode):
             'xml:lang="ko-KR">%s</speak>' % body)
 
 
+def key(text):
+    return re.sub(r"\s+", "", text)
+
+
+class Pack:
+    """voice 폴더의 목소리 팩. index.json 에 {"할 일": "파일.wav"} 형식으로 적혀 있다."""
+
+    def __init__(self):
+        self.files, self.turn = {}, 0
+        self.load()
+
+    def load(self):
+        self.files = {}
+        try:
+            with open(os.path.join(VOICES, "index.json"), encoding="utf-8") as f:
+                for k, v in json.load(f).items():
+                    path = os.path.join(VOICES, os.path.basename(v))
+                    if os.path.isfile(path):
+                        self.files[key(k)] = path
+        except (OSError, ValueError, AttributeError, TypeError):
+            pass
+
+    def find(self, names):
+        return [self.files[key(n)] for n in names if key(n) in self.files]
+
+    def play(self, paths):
+        """앞에서 말하던 것은 끊고 차례대로 재생한다."""
+        self.turn += 1
+        threading.Thread(target=self._run, args=(paths, self.turn), daemon=True).start()
+
+    def _run(self, paths, turn):
+        import winsound
+        for path in paths:
+            try:
+                with wave.open(path) as w:
+                    end = time.monotonic() + w.getnframes() / w.getframerate() + 0.05
+                if turn != self.turn:
+                    return
+                winsound.PlaySound(path, winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+            except (OSError, EOFError, RuntimeError, wave.Error, ZeroDivisionError):
+                continue
+            while time.monotonic() < end:
+                if turn != self.turn:
+                    return
+                time.sleep(0.03)
+
+
 class Voice:
     def __init__(self):
+        self.pack = Pack()
         self.p, self.ok = None, False
         self.started = False
 
@@ -248,7 +300,11 @@ class Voice:
         except OSError:
             self.ok = False
 
-    def say(self, text, main, mode="cute"):
+    def say(self, text, main, names=(), mode="cute"):
+        if mode == "cute":
+            paths = self.pack.find(names)
+            if paths:
+                return self.pack.play(paths)
         if mode != "beep" and self.ok:
             try:
                 b = base64.b64encode(ssml(text, mode).encode("utf-8")).decode()
@@ -376,7 +432,8 @@ class App:
             d.add_radiobutton(label=name, value=v, variable=self.v_sound, command=self.apply)
         d.add_separator()
         d.add_checkbutton(label="반복 알림도 말하기", variable=self.v_sayrep, command=self.apply)
-        d.add_command(label="들어보기", command=lambda: self.voice.say("보급고 지을 시간이에요!", True, self.conf["sound"]))
+        d.add_command(label="들어보기", command=self.try_voice)
+        d.add_command(label="AI 목소리 팩 만들기 (웹페이지 열기)", command=lambda: webbrowser.open(VOICE_MAKER))
         m.add_cascade(label="소리", menu=d)
         m.add_separator()
         m.add_command(label="종료", command=self.quit)
@@ -400,6 +457,12 @@ class App:
                 if self.steps:
                     self.conf["build"] = name
                     break
+
+    def try_voice(self):
+        self.voice.pack.load()
+        if self.conf["sound"] == "cute" and not self.voice.pack.files:
+            self.tell("목소리 팩이 없어서 기본 음성이에요")
+        self.voice.say("보급고 지을 시간이에요!", True, ["보급고"], self.conf["sound"])
 
     def tell(self, text):
         self.note, self.note_until = text, time.monotonic() + 5
@@ -523,7 +586,7 @@ class App:
         out = self.sch.step(t, self.conf, S)
         if out:
             if self.conf["sound"] != "none" and (out[1] or self.conf["say_rep"]):
-                self.voice.say(out[0], out[1], self.conf["sound"])
+                self.voice.say(*out, mode=self.conf["sound"])
             if not out[1]:
                 self.rep_name = next(x[0] for x in REPEATS if x[3] == out[0])
                 self.rep_until = time.monotonic() + 3.5
