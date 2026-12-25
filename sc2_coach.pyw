@@ -30,23 +30,30 @@ VOICE_MAKER = ("https://colab.research.google.com/github/haein1011/"
                "Starcraft2-build-coach/blob/main/voice_maker.ipynb")
 MAKER = "https://claude.ai/artifact/3WZK96GwrxtLzNrE8eaZ6u"
 
+RACES = ("프로토스", "저그", "테란")
+RACE_CODE = {"prot": "프로토스", "zerg": "저그", "terr": "테란"}
+
 # 빌드는 builds 폴더의 txt 파일. 한 줄에 "인구수 시간 할일" (인구수는 없어도 됨)
 LINE = re.compile(r"^\s*(?:(\d{1,3})\s+)?(\d{1,2}):([0-5]\d)\??\s+(.+?)\s*$")
 
 
 def parse_build(text):
-    """글 -> (이름, [(초, 할 일, 인구수)])"""
-    name, steps = "", []
+    """글 -> (이름, [(초, 할 일, 인구수)], 상대 종족)"""
+    name, steps, vs = "", [], ""
     for line in text.lstrip("\ufeff").splitlines():
         m = re.match(r"^\s*이름\s*:\s*(.+?)\s*$", line)
         if m:
             name = m.group(1)
             continue
+        m = re.match(r"^\s*상대\s*:\s*(.+?)\s*$", line)
+        if m:
+            vs = m.group(1) if m.group(1) in RACES else ""
+            continue
         m = LINE.match(line)
         if m:
             steps.append((int(m.group(2)) * 60 + int(m.group(3)), m.group(4)[:40], m.group(1) or ""))
     steps.sort(key=lambda x: x[0])
-    return name[:40], steps
+    return name[:40], steps, vs
 
 
 def list_builds():
@@ -57,16 +64,17 @@ def list_builds():
 
 
 def read_build(name):
+    """빌드 이름 -> (단계들, 상대 종족)"""
     try:
         with open(os.path.join(BUILDS, name + ".txt"), encoding="utf-8") as f:
-            return parse_build(f.read())[1]
+            return parse_build(f.read())[1:]
     except (OSError, UnicodeDecodeError):
-        return []
+        return [], ""
 
 
 def add_build(text):
     """복사한 글을 빌드 파일로 저장하고 파일 이름을 돌려준다. 빌드가 아니면 None"""
-    name, steps = parse_build(text)
+    name, steps, vs = parse_build(text)
     if len(steps) < 3:
         return None
     base = re.sub(r'[\\/:*?"<>|\x00-\x1f]', " ", name).strip(" .") or "새 빌드"
@@ -76,6 +84,8 @@ def add_build(text):
         out, n = "%s %d" % (base, n), n + 1
     with open(os.path.join(BUILDS, out + ".txt"), "w", encoding="utf-8") as f:
         f.write("이름: %s\n" % out)
+        if vs:
+            f.write("상대: %s\n" % vs)
         for t, what, sup in steps:
             f.write("%s%s %s\n" % (sup + " " if sup else "", fmt(t), what))
     return out
@@ -88,7 +98,9 @@ REPEATS = [
     ("병력 생산", 225, 45, "병영이 심심하대요. 병력 뽑아 주세요!"),
     ("건설로봇", 12, 25, "건설로봇, 계속 뽑고 있죠?"),
 ]
-DEFAULTS = {"v": 3, "build": "해병 의료선 기본", "lines": 12, "pace": 1.0,
+DEFAULTS = {"v": 3, "build": "해병 의료선 기본", "vs": "자동",
+            "by": {"프로토스": "토스전 지뢰 드랍", "저그": "저그전 트리플 밴시", "테란": "테란전 투가스"},
+            "lines": 12, "pace": 1.0,
             "sound": "cute", "say_rep": False, "x": 40, "y": 160,
             "rep": {r[0]: True for r in REPEATS}}
 
@@ -101,6 +113,7 @@ def load_conf():
         if d.get("v") != 3:            # 예전 설정은 창 위치만 이어받음
             d = {k: d[k] for k in ("x", "y") if k in d}
         c["rep"].update(d.pop("rep", {}))
+        c["by"].update(d.pop("by", {}))
         c.update(d)
     except (OSError, ValueError, AttributeError, TypeError):
         pass
@@ -128,6 +141,12 @@ def judge(game, ui):
     if sum(p.get("type") != "computer" for p in players) > 1:
         return "human"
     return "play"
+
+
+def enemy_race(game):
+    """상대 컴퓨터가 하나일 때 그 종족. 무작위거나 모르면 빈 문자열"""
+    foes = [p for p in (game or {}).get("players") or [] if p.get("type") == "computer"]
+    return RACE_CODE.get(str(foes[0].get("race", ""))[:4].lower(), "") if len(foes) == 1 else ""
 
 
 class Scheduler:
@@ -169,6 +188,7 @@ class Clock(threading.Thread):
     def __init__(self):
         super().__init__(daemon=True)
         self.state, self.t, self.at, self.moving = "off", 0.0, time.monotonic(), False
+        self.race = ""
         self.lock = threading.Lock()
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -196,6 +216,8 @@ class Clock(threading.Thread):
                 elif now - self.at > 1.6:   # 시간이 멈춤 = 일시정지
                     self.moving = False
                 self.state = st
+                if st == "play":
+                    self.race = enemy_race(game)
             time.sleep(0.4 if st != "off" else 2)
 
     def read(self):
@@ -253,7 +275,16 @@ class Pack:
             pass
 
     def find(self, names):
-        return [self.files[key(n)] for n in names if key(n) in self.files]
+        """똑같은 대사가 없으면 그 안에 들어 있는 가장 긴 대사를 쓴다 (화염차 2기씩 -> 화염차)."""
+        out = []
+        for n in map(key, names):
+            # 옮기기, 추가처럼 뜻이 달라지는 말이 빠지면 엉뚱한 대사가 되므로 쓰지 않는다
+            k = n if n in self.files else max(
+                (f for f in self.files if f in n and not re.search("옮기|추가|늘리|반응로|기술실", n.replace(f, ""))),
+                key=len, default=None)
+            if k:
+                out.append(self.files[k])
+        return out
 
     def play(self, paths):
         """앞에서 말하던 것은 끊고 차례대로 재생한다."""
@@ -370,6 +401,15 @@ class App:
         box.pack()
         self.head = tk.Label(box, bg=BG, fg=INK, font=(font, 13, "bold"), anchor="w", padx=8)
         self.head.pack(fill="x", pady=(0, 4))
+        tabs = tk.Frame(box, bg=BG)
+        tabs.pack(fill="x", pady=(0, 4))
+        self.tabs = {}
+        for v in ("자동",) + RACES:
+            w = tk.Label(tabs, text=v, bg=BG, fg=DIM, font=(font, 12, "bold"), padx=8, pady=3, cursor="hand2")
+            w.pack(side="left")
+            w.bind("<ButtonRelease-1>", lambda e, v=v: self.pick(v, e))
+            self.tabs[v] = w
+        self.race = ""
         self.rows = []
         for _ in range(MAXROWS):
             f = tk.Frame(box, bg=BG)
@@ -393,6 +433,7 @@ class App:
         self.through = None
         self.shown = True
         self.make_menu()
+        self.load_build()
         r.bind_all("<Button-1>", self.grab)
         r.bind_all("<B1-Motion>", self.drag)
         r.bind_all("<ButtonRelease-1>", lambda e: self.save())
@@ -449,14 +490,27 @@ class App:
         if WIN:
             m.add_command(label="빌드 폴더 열기", command=lambda: os.startfile(BUILDS))
 
+    def pick(self, vs, e=None):
+        """상대 종족 버튼. 끌어서 옮긴 것이면 무시한다."""
+        if e and hasattr(self, "from_") and abs(e.x_root - self.from_[0]) + abs(e.y_root - self.from_[1]) > 6:
+            return
+        self.conf["vs"] = vs
+        self.load_build()
+        self.sch.reset()
+        self.save()
+
     def load_build(self):
-        self.steps = read_build(self.conf["build"])
-        if not self.steps:
-            for name in list_builds():
-                self.steps = read_build(name)
-                if self.steps:
-                    self.conf["build"] = name
-                    break
+        """상대 종족에 맞는 빌드를 읽는다. vs 가 비어 있으면 직접 고른 빌드 그대로 쓴다."""
+        c = self.conf
+        race = self.race if c["vs"] == "자동" else c["vs"]
+        name = c["by"].get(race, "") if race else c["build"]
+        for name in [name, c["build"]] + list_builds():
+            self.steps = read_build(name)[0]
+            if self.steps:
+                break
+        self.now_build = name if self.steps else ""
+        if hasattr(self, "v_build"):
+            self.v_build.set(self.now_build)
 
     def try_voice(self):
         self.voice.pack.load()
@@ -481,11 +535,19 @@ class App:
         self.tell("추가했어요")
 
     def apply(self):
-        self.conf.update(build=self.v_build.get(), lines=self.v_lines.get(), say_rep=self.v_sayrep.get(),
+        self.conf.update(lines=self.v_lines.get(), say_rep=self.v_sayrep.get(),
                          pace=self.v_pace.get(), sound=self.v_sound.get(),
                          rep={k: v.get() for k, v in self.v_rep.items()})
         if self.conf["sound"] in ("cute", "voice"):
             self.voice.prepare()
+        name = self.v_build.get()
+        if name != self.now_build:
+            vs = read_build(name)[1]
+            self.conf["vs"] = vs
+            if vs:
+                self.conf["by"][vs] = name
+            else:
+                self.conf["build"] = name
         self.load_build()
         self.sch.reset()
         self.save()
@@ -504,6 +566,7 @@ class App:
         self.root.destroy()
 
     def grab(self, e):
+        self.from_ = (e.x_root, e.y_root)
         self.off = (e.x_root - self.root.winfo_x(), e.y_root - self.root.winfo_y())
 
     def drag(self, e):
@@ -571,12 +634,20 @@ class App:
         st, t = self.clock.read()
         self.show(st != "human")
         self.click_through(st == "play")
+        if st == "play" and self.clock.race and self.clock.race != self.race:
+            self.race = self.clock.race
+            if self.conf["vs"] == "자동":
+                self.load_build()
+        for v, w in self.tabs.items():
+            on = v == self.conf["vs"]
+            hint = self.conf["vs"] == "자동" and v == self.race
+            self.put(w, fg=DARK if on else INK if hint else DIM, bg=HOT if on else BG)
         S, lines = scaled(self.steps, self.conf), min(MAXROWS, self.conf["lines"])
         blink = int(time.monotonic() / 0.35) % 2 == 0
         if st != "play":
             self.sch.reset()
             self.rep_until = 0
-            head = "스타2를 켜주세요" if st == "off" else "준비 완료, " + self.conf["build"]
+            head = "스타2를 켜주세요" if st == "off" else "준비 완료, " + self.now_build
             if time.monotonic() < self.note_until:
                 head = self.note
             elif not S:
@@ -591,7 +662,7 @@ class App:
                 self.rep_name = next(x[0] for x in REPEATS if x[3] == out[0])
                 self.rep_until = time.monotonic() + 3.5
         chip = self.rep_name if time.monotonic() < self.rep_until and blink else ""
-        self.paint("%s   %s" % (fmt(t), self.conf["build"]), rows_for(t, S, True, blink, lines), chip)
+        self.paint("%s   %s" % (fmt(t), self.now_build), rows_for(t, S, True, blink, lines), chip)
 
 
 if __name__ == "__main__":
