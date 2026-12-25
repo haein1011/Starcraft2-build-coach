@@ -12,6 +12,10 @@ def first_over_500(minerals):
       예) [(240, 310), (247, 480), (254, 560), (261, 420)]  ->  254
     """
     # TODO: 여기를 지우고 직접 짜보기
+    
+    for time, cost in minerals:
+        if cost > 500: return time
+    
     return None
 
 
