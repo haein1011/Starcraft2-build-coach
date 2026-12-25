@@ -2,3 +2,5 @@ settings.json
 __pycache__/
 *.pyc
 voice/
+report.html
+report_cache.json

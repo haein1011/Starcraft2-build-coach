@@ -16,7 +16,7 @@
 
 ## 실행 방법
 
-Windows와 Python 3이 필요합니다. 따로 설치할 패키지는 없습니다.
+Windows와 Python 3이 필요합니다. 오버레이는 따로 설치할 패키지가 없습니다.
 
 1. 이 저장소를 내려받습니다.
 2. 스타크래프트 2 화면 설정을 **전체 창 모드**로 바꿉니다.
@@ -46,6 +46,12 @@ Windows와 Python 3이 필요합니다. 따로 설치할 패키지는 없습니�
 [voice_maker.ipynb](https://colab.research.google.com/github/haein1011/Starcraft2-build-coach/blob/main/voice_maker.ipynb)를 구글 코랩에서 실행하면 애니풍 한국어 목소리를 만들 수 있습니다. 받은 zip을 풀어 `voice` 폴더를 `sc2_coach.pyw` 옆에 두면 자동으로 사용합니다. 팩에 없는 대사는 윈도우 기본 음성으로 말합니다.
 
 음성 모델은 [Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS)(Apache 2.0)를 사용합니다.
+
+## 랭겜 분석
+
+`analyze.bat`을 더블클릭하면 최근 래더 1:1 리플레이 10판을 읽어서 `report.html`을 만들고 엽니다. 끝난 게임의 파일만 읽습니다. 처음 한 번은 [sc2reader](https://github.com/ggtracker/sc2reader)를 설치합니다.
+
+`my_stats.py`는 직접 채워보는 연습용 파일입니다.
 
 ## 작동 방식
 

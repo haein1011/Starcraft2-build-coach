@@ -498,6 +498,8 @@ class App:
         d.add_command(label="들어보기", command=self.try_voice)
         d.add_command(label="AI 목소리 팩 만들기 (웹페이지 열기)", command=lambda: webbrowser.open(VOICE_MAKER))
         m.add_cascade(label="소리", menu=d)
+        if WIN:
+            m.add_command(label="지난 랭겜 분석 보기", command=lambda: os.startfile(os.path.join(HERE, "analyze.bat")))
         m.add_separator()
         m.add_command(label="종료", command=self.quit)
 
