@@ -38,8 +38,8 @@ LINE = re.compile(r"^\s*(?:(\d{1,3})\s+)?(\d{1,2}):([0-5]\d)\??\s+(.+?)\s*$")
 
 
 def parse_build(text):
-    """글 -> (이름, [(초, 할 일, 인구수)], 상대 종족)"""
-    name, steps, vs = "", [], ""
+    """글 -> (이름, [(초, 할 일, 인구수)], 상대 종족, 조합, [(초, 팁)])"""
+    name, steps, vs, combo, tips = "", [], "", "", []
     for line in text.lstrip("\ufeff").splitlines():
         m = re.match(r"^\s*이름\s*:\s*(.+?)\s*$", line)
         if m:
@@ -49,11 +49,20 @@ def parse_build(text):
         if m:
             vs = m.group(1) if m.group(1) in RACES else ""
             continue
+        m = re.match(r"^\s*조합\s*:\s*(.+?)\s*$", line)
+        if m:
+            combo = m.group(1)[:60]
+            continue
+        m = re.match(r"^\s*팁\s*(?:(\d{1,2}):([0-5]\d))?\s*:?\s+(.+?)\s*$", line)
+        if m:
+            tips.append((int(m.group(1) or 0) * 60 + int(m.group(2) or 0), m.group(3)[:80]))
+            continue
         m = LINE.match(line)
         if m:
             steps.append((int(m.group(2)) * 60 + int(m.group(3)), m.group(4)[:40], m.group(1) or ""))
     steps.sort(key=lambda x: x[0])
-    return name[:40], steps, vs
+    tips.sort(key=lambda x: x[0])
+    return name[:40], steps, vs, combo, tips
 
 
 def list_builds():
@@ -64,17 +73,17 @@ def list_builds():
 
 
 def read_build(name):
-    """빌드 이름 -> (단계들, 상대 종족)"""
+    """빌드 이름 -> (단계들, 상대 종족, 조합, 팁들)"""
     try:
         with open(os.path.join(BUILDS, name + ".txt"), encoding="utf-8") as f:
             return parse_build(f.read())[1:]
     except (OSError, UnicodeDecodeError):
-        return [], ""
+        return [], "", "", []
 
 
 def add_build(text):
     """복사한 글을 빌드 파일로 저장하고 파일 이름을 돌려준다. 빌드가 아니면 None"""
-    name, steps, vs = parse_build(text)
+    name, steps, vs, combo, tips = parse_build(text)
     if len(steps) < 3:
         return None
     base = re.sub(r'[\\/:*?"<>|\x00-\x1f]', " ", name).strip(" .") or "새 빌드"
@@ -86,6 +95,10 @@ def add_build(text):
         f.write("이름: %s\n" % out)
         if vs:
             f.write("상대: %s\n" % vs)
+        if combo:
+            f.write("조합: %s\n" % combo)
+        for t, tip in tips:
+            f.write("팁 %s %s\n" % (fmt(t), tip))
         for t, what, sup in steps:
             f.write("%s%s %s\n" % (sup + " " if sup else "", fmt(t), what))
     return out
@@ -101,7 +114,7 @@ REPEATS = [
 DEFAULTS = {"v": 3, "build": "해병 의료선 기본", "vs": "자동",
             "by": {"프로토스": "토스전 지뢰 드랍", "저그": "저그전 트리플 밴시", "테란": "테란전 투가스"},
             "lines": 12, "pace": 1.0,
-            "sound": "cute", "say_rep": False, "x": 40, "y": 160,
+            "sound": "cute", "say_rep": False, "tips": True, "x": 40, "y": 160,
             "rep": {r[0]: True for r in REPEATS}}
 
 
@@ -424,6 +437,13 @@ class App:
         self.load_build()
         self.foot = tk.Frame(box, bg=BG)
         self.foot.pack(side="bottom", fill="x", pady=(6, 0))
+        self.info = tk.Frame(box, bg=BG)
+        self.l_combo = tk.Label(self.info, bg=BG, fg=INK, font=(font, 11, "bold"), anchor="w", justify="left", padx=8)
+        self.l_combo.pack(fill="x")
+        self.l_tip = tk.Label(self.info, bg=BG, fg="#f3dc8c", font=(font, 11, "bold"), anchor="nw", justify="left",
+                              padx=8, height=2)
+        self.l_tip.pack(fill="x")
+        self.info_on = False
         self.chips = {}
         for name in ("건설로봇", "보급고", "지게로봇", "병력 생산"):
             w = tk.Label(self.foot, text=name, bg=BG, fg=DIM, font=(font, 11, "bold"), padx=8, pady=2)
@@ -449,6 +469,7 @@ class App:
         m = self.menu = tk.Menu(self.root, tearoff=0)
         self.v_build = tk.StringVar(value=self.conf["build"])
         self.v_lines = tk.IntVar(value=self.conf["lines"])
+        self.v_tips = tk.BooleanVar(value=self.conf["tips"])
         self.v_sayrep = tk.BooleanVar(value=self.conf["say_rep"])
         self.v_pace = tk.DoubleVar(value=self.conf["pace"])
         self.v_sound = tk.StringVar(value=self.conf["sound"])
@@ -468,6 +489,7 @@ class App:
         for k, v in self.v_rep.items():
             c.add_checkbutton(label=k, variable=v, command=self.apply)
         m.add_cascade(label="아래쪽 반복 알림", menu=c)
+        m.add_checkbutton(label="조합과 팁 보기", variable=self.v_tips, command=self.apply)
         d = tk.Menu(m, tearoff=0)
         for name, v in (("없음", "none"), ("삐 소리만", "beep"), ("귀여운 목소리", "cute"), ("기본 목소리", "voice")):
             d.add_radiobutton(label=name, value=v, variable=self.v_sound, command=self.apply)
@@ -505,7 +527,7 @@ class App:
         race = self.race if c["vs"] == "자동" else c["vs"]
         name = c["by"].get(race, "") if race else c["build"]
         for name in [name, c["build"]] + list_builds():
-            self.steps = read_build(name)[0]
+            self.steps, _vs, self.combo, self.tips = read_build(name)
             if self.steps:
                 break
         self.now_build = name if self.steps else ""
@@ -535,7 +557,7 @@ class App:
         self.tell("추가했어요")
 
     def apply(self):
-        self.conf.update(lines=self.v_lines.get(), say_rep=self.v_sayrep.get(),
+        self.conf.update(lines=self.v_lines.get(), say_rep=self.v_sayrep.get(), tips=self.v_tips.get(),
                          pace=self.v_pace.get(), sound=self.v_sound.get(),
                          rep={k: v.get() for k, v in self.v_rep.items()})
         if self.conf["sound"] in ("cute", "voice"):
@@ -604,7 +626,7 @@ class App:
 
     @staticmethod
     def put(w, **kw):
-        kw = {k: v for k, v in kw.items() if str(w.cget(k)) != v}
+        kw = {k: v for k, v in kw.items() if str(w.cget(k)) != str(v)}
         if kw:
             w.config(**kw)
 
@@ -623,6 +645,21 @@ class App:
         for name, w in self.chips.items():
             on = name == chip
             self.put(w, fg=DARK if on else DIM, bg=HOT if on else BG)
+
+    def show_info(self, t):
+        """아래쪽에 유닛 조합과 지금 시간에 맞는 팁을 보여준다."""
+        on = bool(self.conf["tips"] and (self.combo or self.tips))
+        if on != self.info_on:
+            self.info_on = on
+            if on:
+                self.info.pack(side="bottom", fill="x", pady=(6, 0), before=self.foot)
+            else:
+                self.info.pack_forget()
+        if on:
+            w = max(200, self.head.winfo_width() - 20)
+            tip = [x for at, x in self.tips if at * self.conf["pace"] <= t] or [x for _, x in self.tips[:1]]
+            self.put(self.l_combo, text="조합  " + self.combo if self.combo else "", wraplength=w)
+            self.put(self.l_tip, text="TIP  " + tip[-1] if tip else "", wraplength=w)
 
     def tick(self):
         try:
@@ -643,6 +680,7 @@ class App:
             hint = self.conf["vs"] == "자동" and v == self.race
             self.put(w, fg=DARK if on else INK if hint else DIM, bg=HOT if on else BG)
         S, lines = scaled(self.steps, self.conf), min(MAXROWS, self.conf["lines"])
+        self.show_info(t if st == "play" else 0)
         blink = int(time.monotonic() / 0.35) % 2 == 0
         if st != "play":
             self.sch.reset()
