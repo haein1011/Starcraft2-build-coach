@@ -13,6 +13,7 @@ import re
 import sys
 import time
 import webbrowser
+import my_stats
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(HERE, "report_cache.json")
@@ -218,6 +219,7 @@ def page(games):
     if at(d["meminerals"], 600) is not None:
         rows.append(("10분에 남은 광물", at(d["meminerals"], 600), at(d["foe_minerals"], 600)))
     rows.append(("잃은 일꾼", d["scv_lost"], d["scv_kill"]))
+    rows.append(("500 넘게 쌓아둔 시간(초)", my_stats.seconds_over_500(d["meminerals"]), ""))
     mine = my_row(d)
     if mine:
         rows.append(("광물 500 넘은 시간 (직접 만든 칸)", mine, ""))
