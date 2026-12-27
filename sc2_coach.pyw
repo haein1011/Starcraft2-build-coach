@@ -114,7 +114,7 @@ REPEATS = [
 DEFAULTS = {"v": 3, "build": "해병 의료선 기본", "vs": "자동",
             "by": {"프로토스": "토스전 지뢰 드랍", "저그": "저그전 트리플 밴시", "테란": "테란전 투가스"},
             "lines": 12, "pace": 1.0,
-            "sound": "cute", "say_rep": False, "tips": True, "x": 40, "y": 160,
+            "sound": "cute", "say_rep": False, "tips": True, "alpha": 70, "x": 40, "y": 160,
             "rep": {r[0]: True for r in REPEATS}}
 
 
@@ -404,7 +404,7 @@ class App:
         r.title("테란 빌드 코치")
         r.overrideredirect(True)
         r.attributes("-topmost", True)
-        r.attributes("-alpha", 0.86)
+        r.attributes("-alpha", self.opacity())
         r.configure(bg=BG)
         x = min(max(0, int(self.conf["x"])), r.winfo_screenwidth() - 120)
         y = min(max(0, int(self.conf["y"])), r.winfo_screenheight() - 80)
@@ -469,6 +469,7 @@ class App:
         m = self.menu = tk.Menu(self.root, tearoff=0)
         self.v_build = tk.StringVar(value=self.conf["build"])
         self.v_lines = tk.IntVar(value=self.conf["lines"])
+        self.v_alpha = tk.IntVar(value=self.conf["alpha"])
         self.v_tips = tk.BooleanVar(value=self.conf["tips"])
         self.v_sayrep = tk.BooleanVar(value=self.conf["say_rep"])
         self.v_pace = tk.DoubleVar(value=self.conf["pace"])
@@ -489,6 +490,10 @@ class App:
         for k, v in self.v_rep.items():
             c.add_checkbutton(label=k, variable=v, command=self.apply)
         m.add_cascade(label="아래쪽 반복 알림", menu=c)
+        o = tk.Menu(m, tearoff=0)
+        for name, v in (("진하게", 100), ("조금 진하게", 85), ("보통", 70), ("연하게", 55), ("아주 연하게", 40)):
+            o.add_radiobutton(label=name, value=v, variable=self.v_alpha, command=self.apply)
+        m.add_cascade(label="투명도", menu=o)
         m.add_checkbutton(label="조합과 팁 보기", variable=self.v_tips, command=self.apply)
         d = tk.Menu(m, tearoff=0)
         for name, v in (("없음", "none"), ("삐 소리만", "beep"), ("귀여운 목소리", "cute"), ("기본 목소리", "voice")):
@@ -558,12 +563,19 @@ class App:
         self.apply()
         self.tell("추가했어요")
 
+    def opacity(self):
+        try:
+            return min(100, max(30, int(self.conf["alpha"]))) / 100
+        except (TypeError, ValueError):
+            return 0.7
+
     def apply(self):
-        self.conf.update(lines=self.v_lines.get(), say_rep=self.v_sayrep.get(), tips=self.v_tips.get(),
+        self.conf.update(lines=self.v_lines.get(), say_rep=self.v_sayrep.get(), tips=self.v_tips.get(), alpha=self.v_alpha.get(),
                          pace=self.v_pace.get(), sound=self.v_sound.get(),
                          rep={k: v.get() for k, v in self.v_rep.items()})
         if self.conf["sound"] in ("cute", "voice"):
             self.voice.prepare()
+        self.root.attributes("-alpha", self.opacity())
         name = self.v_build.get()
         if name != self.now_build:
             vs = read_build(name)[1]
