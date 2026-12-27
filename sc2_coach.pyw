@@ -616,6 +616,7 @@ class App:
             return
         self.through = on
         if not WIN:
+            self.root.attributes("-alpha", self.opacity())
             return
         u = ctypes.windll.user32
         u.GetParent.restype = ctypes.c_void_p
@@ -627,6 +628,7 @@ class App:
         st = u.GetWindowLongW(h, -20) | 0x80000 | 0x8000000 | 0x80
         st = st | 0x20 if on else st & ~0x20
         u.SetWindowLongW(h, -20, ctypes.c_long(st).value)
+        self.root.attributes("-alpha", self.opacity())   # 창 속성을 바꾼 뒤 다시 적용
 
     def show(self, on):
         if on != self.shown:
