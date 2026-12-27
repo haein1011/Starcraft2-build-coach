@@ -565,7 +565,7 @@ class App:
 
     def opacity(self):
         try:
-            return min(100, max(30, int(self.conf["alpha"]))) / 100
+            return min(99, max(30, int(self.conf["alpha"]))) / 100   # 100이면 창이 새로 만들어져 클릭 통과가 풀릴 수 있음
         except (TypeError, ValueError):
             return 0.7
 
