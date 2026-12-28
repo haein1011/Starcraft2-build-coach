@@ -59,7 +59,17 @@ def how_many_times_user_being_sloppy(busy, start, end):
           112~120 에 8초 (1번), 132~134 는 2초라 봐줌, 146~160 에 14초 (2번)  ->  2
     """
     # TODO: 여기를 지우고 직접 짜보기
-    return None
+    count = 0
+    temp = start
+    for start_time, end_time in busy:
+        if start_time - temp >= 5:
+                count += 1
+        temp = end_time
+
+    if end - temp >= 5:
+        count += 1
+
+    return count 
 
 
 def check(func, tests):
@@ -102,4 +112,5 @@ if __name__ == "__main__":
         (([(130, 142)], 100, 142), 1, "완성되고 바로 안 눌렀을 때"),
         (([(100, 112)], 100, 140), 1, "마지막에 멈췄을 때"),
         (([], 100, 140), 1, "아무것도 안 했을 때"),
+        (([(100, 112)], 100, 117), 1, "마지막에 딱 5초"),
     ])
