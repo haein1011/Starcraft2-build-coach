@@ -18,8 +18,11 @@ import my_stats
 HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(HERE, "report_cache.json")
 OUT = os.path.join(HERE, "report.html")
-VERSION = 1          # 분석 방식을 바꾸면 올린다 (예전 기록을 다시 계산)
+VERSION = 2          # 분석 방식을 바꾸면 올린다 (예전 기록을 다시 계산)
 GAMES = 10
+IDLE_UNTIL = 480     # 사령부가 논 시간은 8분까지만 본다 (그 뒤엔 일꾼을 일부러 멈추기도 함)
+SCV_TIME = 12        # 건설로봇 생산 시간(초)
+MORPH = {"OrbitalCommand": 25, "PlanetaryFortress": 36}
 FPS = 22.4           # '매우 빠름' 속도에서 1초당 게임 프레임
 
 WORKERS = {"SCV", "Probe", "Drone"}
@@ -77,6 +80,56 @@ def first_reach(series, value):
     return next((t for t, v in series if v >= value), None)
 
 
+def townhalls(r, pid):
+    """내 사령부마다 언제 일하고 있었는지 뽑는다 (테란만).
+
+    [{"start": 완성된 초, "end": 마지막으로 볼 초, "busy": [(시작, 끝), ...]}, ...]
+    busy 는 시간순이고 서로 겹치지 않는다. 건설로봇 생산과 궤도/행성 요새 변신을 일한 시간으로 친다.
+    """
+    halls, order = {}, []
+    last = min(int(r.frames / FPS), IDLE_UNTIL)
+    for e in r.tracker_events:
+        t = e.frame / FPS
+        if e.name in ("UnitBornEvent", "UnitInitEvent") and e.control_pid == pid and e.unit_type_name == "CommandCenter":
+            h = {"at": e.location, "start": t if e.name == "UnitBornEvent" else None, "end": last, "busy": [], "moved": False}
+            halls[e.unit_id] = h
+            order.append(h)
+        elif e.name == "UnitDoneEvent" and e.unit_id in halls:
+            halls[e.unit_id]["start"] = t
+        elif e.name == "UnitDiedEvent" and e.unit_id in halls:
+            halls[e.unit_id]["end"] = min(t, last)
+        elif e.name == "UnitTypeChangeEvent" and e.unit_id in halls:
+            h, n = halls[e.unit_id], e.unit_type_name
+            if n.endswith("Flying"):
+                h["moved"] = True
+            elif n in MORPH and not h.get("morphed"):
+                h["morphed"] = True
+                h["busy"].append((t - MORPH[n], t))
+        elif e.name == "UnitBornEvent" and e.control_pid == pid and e.unit_type_name == "SCV" and t > 1:
+            ready = [h for h in order if h["start"] is not None]
+            far = lambda h: ((h["at"][0] - e.location[0]) ** 2 + (h["at"][1] - e.location[1]) ** 2) ** 0.5
+            near = min(ready, key=far, default=None)
+            if near and far(near) > 8:      # 띄워서 옮긴 사령부에서 나온 경우
+                near = next((h for h in ready if h["moved"]), None)
+            if near:
+                near["busy"].append((t - SCV_TIME, t))
+    out = []
+    for h in order:
+        if h["start"] is None or h["end"] - h["start"] < 1:
+            continue
+        a, b = round(h["start"]), round(h["end"])
+        busy, prev = [], a
+        for s, f in sorted(h["busy"]):
+            s, f = max(round(s), prev), min(round(f), b)
+            if s - prev <= 1:               # 1초 차이는 반올림 오차로 본다
+                s = prev
+            if f > s:
+                busy.append((s, f))
+                prev = f
+        out.append({"start": a, "end": b, "busy": busy})
+    return out
+
+
 def analyze(path):
     """리플레이 하나 -> 숫자 모음. 래더 1:1 이 아니면 None"""
     import sc2reader
@@ -126,6 +179,7 @@ def analyze(path):
                     d["prod"][n] = d["prod"].get(n, 0) + 1
             elif pid == foe.pid and n in ENEMY:
                 d["enemy"].setdefault(ENEMY[n], t)
+    d["halls"] = townhalls(r, me.pid) if me.play_race == "Terran" else []
     lw = d.pop("lost_workers")
     d["scv_lost"], d["scv_kill"] = lw[str(me.pid)], lw[str(foe.pid)]
     return d
@@ -206,6 +260,18 @@ def my_row(d):
         return "오류: %s" % e
 
 
+def idle_row(d):
+    """my_stats.idle_seconds 의 결과. 아직 안 만들었으면 None"""
+    try:
+        got = [my_stats.idle_seconds([tuple(x) for x in h["busy"]], h["start"], h["end"]) for h in d["halls"]]
+    except Exception as e:
+        return "오류: %s" % e
+    if not got or any(x is None for x in got):
+        return None
+    names = ["본진", "앞마당"] + ["%d번째" % n for n in range(3, len(got) + 1)]
+    return ", ".join("%s %s초" % x for x in zip(names, got))
+
+
 def page(games):
     e = html.escape
     d = games[0]
@@ -220,6 +286,9 @@ def page(games):
         rows.append(("10분에 남은 광물", at(d["meminerals"], 600), at(d["foe_minerals"], 600)))
     rows.append(("잃은 일꾼", d["scv_lost"], d["scv_kill"]))
     rows.append(("500 넘게 쌓아둔 시간(초)", my_stats.seconds_over_500(d["meminerals"]), ""))
+    idle = idle_row(d)
+    if idle:
+        rows.append(("8분까지 사령부가 논 시간 (직접 만든 칸)", idle, ""))
     mine = my_row(d)
     if mine:
         rows.append(("광물 500 넘은 시간 (직접 만든 칸)", mine, ""))

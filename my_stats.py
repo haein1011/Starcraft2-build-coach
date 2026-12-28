@@ -23,6 +23,33 @@ def seconds_over_500(minerals):
             total_time += 7
     return total_time
 
+
+def idle_seconds(busy, start, end):
+    """사령부가 아무것도 안 하고 논 시간(초)의 합을 돌려준다.
+
+    start 는 사령부가 완성된 초, end 는 마지막으로 볼 초다.
+    busy 는 일하고 있던 구간 (시작, 끝) 이 시간순으로 들어 있는 리스트다. 서로 겹치지 않는다.
+      예) idle_seconds([(100, 112), (120, 132)], 100, 140)
+          112~120 에 8초, 132~140 에 8초 놀았다  ->  16
+    """
+    # TODO: 여기를 지우고 직접 짜보기
+    return None
+
+
+def check(func, tests):
+    ok = 0
+    print("[%s]" % func.__name__)
+    for args, want, name in tests:
+        try:
+            got = func(*args)
+        except Exception as e:
+            got = "오류 %r" % e
+        good = got == want
+        ok += good
+        print("맞음" if good else "틀림", "-", name, "" if good else "(나온 값: %s, 맞는 값: %s)" % (got, want))
+    print("%d / %d" % (ok, len(tests)))
+
+
 if __name__ == "__main__":
     tests = [
         ([(240, 310), (247, 480), (254, 560), (261, 420)], 254, "보통 경우"),
@@ -31,13 +58,12 @@ if __name__ == "__main__":
         ([(240, 100), (247, 200)], None, "한 번도 안 넘었을 때"),
         ([], None, "빈 리스트"),
     ]
-    ok = 0
-    for data, want, name in tests:
-        try:
-            got = first_over_500(data)
-        except Exception as e:
-            got = "오류 %r" % e
-        good = got == want
-        ok += good
-        print("맞음" if good else "틀림", "-", name, "" if good else "(나온 값: %s, 맞는 값: %s)" % (got, want))
-    print("%d / %d" % (ok, len(tests)))
+    check(first_over_500, [((data,), want, name) for data, want, name in tests])
+    print()
+    check(idle_seconds, [
+        (([(100, 112), (120, 132)], 100, 140), 16, "중간이랑 끝에 놀았을 때"),
+        (([(100, 112), (112, 124)], 100, 124), 0, "한 번도 안 놀았을 때"),
+        (([(130, 142)], 100, 142), 30, "완성되고 바로 안 눌렀을 때"),
+        (([(100, 112), (115, 127), (137, 149)], 100, 149), 13, "두 번 끊겼을 때"),
+        (([], 100, 140), 40, "아무것도 안 했을 때"),
+    ])
