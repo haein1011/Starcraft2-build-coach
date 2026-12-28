@@ -18,7 +18,7 @@ import my_stats
 HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(HERE, "report_cache.json")
 OUT = os.path.join(HERE, "report.html")
-VERSION = 2          # 분석 방식을 바꾸면 올린다 (예전 기록을 다시 계산)
+VERSION = 3          # 분석 방식을 바꾸면 올린다 (예전 기록을 다시 계산)
 GAMES = 10
 IDLE_UNTIL = 480     # 사령부가 논 시간은 8분까지만 본다 (그 뒤엔 일꾼을 일부러 멈추기도 함)
 SCV_TIME = 12        # 건설로봇 생산 시간(초)
@@ -165,7 +165,9 @@ def analyze(path):
     for e in r.tracker_events:
         t = e.frame / FPS
         if e.name == "UnitDiedEvent" and e.unit and e.unit.owner and e.unit.name in WORKERS:
-            d["lost_workers"][str(e.unit.owner.pid)] += 1
+            # 일벌레가 건물로 변해도 "죽음"으로 기록된다. 이때는 죽인 사람이 없다
+            if e.unit.name != "Drone" or e.killing_player_id is not None:
+                d["lost_workers"][str(e.unit.owner.pid)] += 1
         elif e.name == "UpgradeCompleteEvent" and e.pid == me.pid and e.upgrade_type_name in UPGRADES:
             d["ups"].setdefault(UPGRADES[e.upgrade_type_name], t)
         elif e.name in ("UnitBornEvent", "UnitInitEvent", "UnitTypeChangeEvent"):
