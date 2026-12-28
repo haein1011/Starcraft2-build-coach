@@ -11,13 +11,17 @@ def first_over_500(minerals):
     minerals 는 (초, 광물) 이 시간순으로 들어 있는 리스트다.
       예) [(240, 310), (247, 480), (254, 560), (261, 420)]  ->  254
     """
-    # TODO: 여기를 지우고 직접 짜보기
-    
-    for time, cost in minerals:
-        if cost > 500: return time
-    
+    for time, amount in minerals:
+        if amount > 500: return time
+
     return None
 
+def seconds_over_500(minerals):
+    total_time = 0
+    for time, amount in minerals:
+        if amount > 500: 
+            total_time += 7
+    return total_time
 
 if __name__ == "__main__":
     tests = [
