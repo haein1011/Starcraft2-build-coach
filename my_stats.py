@@ -33,7 +33,22 @@ def idle_seconds(busy, start, end):
           112~120 에 8초, 132~140 에 8초 놀았다  ->  16
     """
     # TODO: 여기를 지우고 직접 짜보기
-    return None
+    sloppy_time = end - start
+    temp_result = 0
+    doing_something_with_command_centre = 0
+    how_many_times_user_being_sloppy = 0
+
+    for start_time, end_time in busy:
+        doing_something_with_command_centre = doing_something_with_command_centre + (end_time - start_time)
+        how_many_times_user_being_sloppy += 1
+        temp_result = sloppy_time - doing_something_with_command_centre
+
+    if (sloppy_time - doing_something_with_command_centre) == sloppy_time:
+        return sloppy_time
+    elif how_many_times_user_being_sloppy == 0:
+        return 0
+
+    return temp_result
 
 
 def check(func, tests):
