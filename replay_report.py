@@ -262,16 +262,16 @@ def my_row(d):
         return "오류: %s" % e
 
 
-def idle_row(d):
-    """my_stats.idle_seconds 의 결과. 아직 안 만들었으면 None"""
+def hall_row(d, func, unit):
+    """사령부마다 my_stats 의 함수를 돌린 결과. 아직 안 만들었으면 None"""
     try:
-        got = [my_stats.idle_seconds([tuple(x) for x in h["busy"]], h["start"], h["end"]) for h in d["halls"]]
+        got = [func([tuple(x) for x in h["busy"]], h["start"], h["end"]) for h in d["halls"]]
     except Exception as e:
         return "오류: %s" % e
     if not got or any(x is None for x in got):
         return None
     names = ["본진", "앞마당"] + ["%d번째" % n for n in range(3, len(got) + 1)]
-    return ", ".join("%s %s초" % x for x in zip(names, got))
+    return ", ".join("%s %s%s" % (n, x, unit) for n, x in zip(names, got))
 
 
 def page(games):
@@ -288,9 +288,11 @@ def page(games):
         rows.append(("10분에 남은 광물", at(d["meminerals"], 600), at(d["foe_minerals"], 600)))
     rows.append(("잃은 일꾼", d["scv_lost"], d["scv_kill"]))
     rows.append(("500 넘게 쌓아둔 시간(초)", my_stats.seconds_over_500(d["meminerals"]), ""))
-    idle = idle_row(d)
-    if idle:
-        rows.append(("8분까지 사령부가 논 시간 (직접 만든 칸)", idle, ""))
+    for name, func, unit in (("8분까지 사령부가 논 시간 (직접 만든 칸)", my_stats.idle_seconds, "초"),
+                             ("8분까지 5초 이상 논 횟수 (직접 만든 칸)", my_stats.how_many_times_user_being_sloppy, "번")):
+        got = hall_row(d, func, unit)
+        if got:
+            rows.append((name, got, ""))
     mine = my_row(d)
     if mine:
         rows.append(("광물 500 넘은 시간 (직접 만든 칸)", mine, ""))
